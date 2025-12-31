@@ -24,7 +24,12 @@ jobs:
 
       - name: Setup Kubeconfig
         if: ${{ env.KUBECONFIG_B64 != '' }}
-        run: echo "${{ env.KUBECONFIG_B64 }}" | base64 -d > $HOME/.kube/config
+        run: |
+          # ensure kube config directory exists, then write and export KUBECONFIG
+          mkdir -p "$HOME/.kube"
+          echo "${{ env.KUBECONFIG_B64 }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config" || true
+          echo "KUBECONFIG=$HOME/.kube/config" >> $GITHUB_ENV
 
       - name: Helm lint
         if: ${{ env.KUBECONFIG_B64 != '' }}
