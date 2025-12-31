@@ -17,6 +17,16 @@ module.exports = {
     'plugin:import/typescript',
     'prettier',
   ],
+  settings: {
+    'import/parsers': {
+      '@typescript-eslint/parser': ['.ts', '.tsx'],
+    },
+    'import/resolver': {
+      node: {
+        extensions: ['.js', '.ts', '.mjs', '.cjs'],
+      },
+    },
+  },
   rules: {
     'import/order': [
       'error',
@@ -25,6 +35,7 @@ module.exports = {
         'newlines-between': 'always',
       },
     ],
+    'import/no-unresolved': 'off',
     '@typescript-eslint/explicit-module-boundary-types': 'off',
     '@typescript-eslint/no-explicit-any': 'off',
   },

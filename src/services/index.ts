@@ -1,6 +1,7 @@
+import type { MarketSnapshot, FilingSignals, Ticker } from '../core/types.js';
+
 import { MockMarketDataService } from './marketData.js';
 import { MockSecEdgarService } from './secEdgar.js';
-import type { MarketSnapshot, FilingSignals, Ticker } from '../core/types.js';
 
 export interface MarketDataService {
   fetchSnapshot(ticker: Ticker): Promise<MarketSnapshot>;

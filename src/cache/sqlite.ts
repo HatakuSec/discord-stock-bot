@@ -43,7 +43,6 @@ export class SqliteCache {
   }
 
   trim() {
-    const now = Date.now();
     // Remove expired entries
     for (const [k, v] of this.store.entries()) {
       if (isExpired(v.expiresAt)) this.store.delete(k);

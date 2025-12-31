@@ -1,5 +1,6 @@
-import type { QualityReport } from '../types';
 import { EmbedBuilder } from 'discord.js';
+
+import type { QualityReport } from '../types';
 
 function scoreColor(score: number): number {
   // green / yellow / red

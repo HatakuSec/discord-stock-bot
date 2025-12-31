@@ -1,4 +1,5 @@
 import pino from 'pino';
+
 import startBot from './bot.js';
 import startHealthServer from './health.js';
 
@@ -11,7 +12,7 @@ async function start() {
 
   const isReady = () => !!(botHandle && botHandle.client && botHandle.client.user);
 
-  const health = startHealthServer(Number(process.env.PORT ?? 3000), isReady);
+  startHealthServer(Number(process.env.PORT ?? 3000), isReady);
 
   botHandle = await startBot();
 
