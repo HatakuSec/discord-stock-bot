@@ -11,6 +11,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Set lower case owner name
+        run: |
+          echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: '${{ github.repository_owner }}'
       - uses: pnpm/action-setup@v4
       - name: Use Node.js
         uses: actions/setup-node@v4
@@ -40,5 +45,5 @@ jobs:
         with:
           push: true
           tags: |
-            ghcr.io/${{ toLower(github.repository_owner) }}/discord-stock-bot:${{ github.sha }}
-            ghcr.io/${{ toLower(github.repository_owner) }}/discord-stock-bot:latest
+            ghcr.io/${{ env.OWNER_LC }}/discord-stock-bot:${{ github.sha }}
+            ghcr.io/${{ env.OWNER_LC }}/discord-stock-bot:latest

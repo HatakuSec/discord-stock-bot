@@ -16,6 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set lower case owner name
+        run: |
+          echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
+        env:
+          OWNER: '${{ github.repository_owner }}'
+
       - name: Setup Kubeconfig
         if: ${{ env.KUBECONFIG_B64 != '' }}
         run: echo "${{ env.KUBECONFIG_B64 }}" | base64 -d > $HOME/.kube/config
@@ -66,9 +72,9 @@ jobs:
       - name: Deploy to k8s (helm)
         if: ${{ env.KUBECONFIG_B64 != '' }}
         run: |
-          IMAGE=ghcr.io/${{ toLower(github.repository_owner) }}/discord-stock-bot:${{ github.event.inputs.image_tag }}
+          IMAGE=ghcr.io/${{ env.OWNER_LC }}/discord-stock-bot:${{ github.event.inputs.image_tag }}
           helm upgrade --install discord-stock-bot charts/discord-stock-bot \
-            --set image.repository=ghcr.io/${{ toLower(github.repository_owner) }}/discord-stock-bot \
+            --set image.repository=ghcr.io/${{ env.OWNER_LC }}/discord-stock-bot \
             --set image.tag=${{ github.event.inputs.image_tag }} \
             --set existingSecret=discord-stock-bot-secrets \
             --namespace ${K8S_NAMESPACE:-default} --create-namespace
