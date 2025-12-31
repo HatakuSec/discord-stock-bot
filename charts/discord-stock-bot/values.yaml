@@ -1,0 +1,29 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/hatakusec/discord-stock-bot
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 3000
+
+resources: {}
+
+env:
+  PORT: 3000
+
+secrets:
+  # Provide these via values or use existingSecret
+  DISCORD_TOKEN: ""
+  DISCORD_CLIENT_ID: ""
+  DISCORD_GUILD_ID: ""
+  FINNHUB_KEY: ""
+  SEC_USER_AGENT: "discord-stock-bot (contact: you@example.com)"
+
+existingSecret: ""
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

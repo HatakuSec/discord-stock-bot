@@ -1,0 +1,55 @@
+{{- $fullName := include "discord-stock-bot.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}
+  labels:
+    app.kubernetes.io/name: {{ include "discord-stock-bot.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "discord-stock-bot.name" . }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "discord-stock-bot.name" . }}
+    spec:
+      containers:
+        - name: discord-stock-bot
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: PORT
+              value: "{{ .Values.env.PORT }}"
+{{- if .Values.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+{{- else }}
+            - name: DISCORD_TOKEN
+              value: "{{ .Values.secrets.DISCORD_TOKEN }}"
+            - name: DISCORD_CLIENT_ID
+              value: "{{ .Values.secrets.DISCORD_CLIENT_ID }}"
+            - name: DISCORD_GUILD_ID
+              value: "{{ .Values.secrets.DISCORD_GUILD_ID }}"
+            - name: FINNHUB_KEY
+              value: "{{ .Values.secrets.FINNHUB_KEY }}"
+            - name: SEC_USER_AGENT
+              value: "{{ .Values.secrets.SEC_USER_AGENT }}"
+{{- end }}
+          ports:
+            - containerPort: {{ .Values.service.port }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 10

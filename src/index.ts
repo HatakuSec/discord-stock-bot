@@ -13,7 +13,6 @@ import { MockMarketDataService, MockSecEdgarService } from './services/index.js'
 export async function generateReport(tickerInput: string): Promise<QualityReport> {
   const ticker = validateTicker(tickerInput);
   const cachePath = process.env.CACHE_PATH ?? './cache.sqlite';
-  const skipCache = String(process.env.SKIP_CACHE ?? '').toLowerCase() === 'true';
   type CacheLike = {
     get<T = any>(key: string): T | null;
     set<T = any>(key: string, value: T): void;
@@ -25,37 +24,32 @@ export async function generateReport(tickerInput: string): Promise<QualityReport
   const cacheKey = `report:${ticker}`;
 
   let report: QualityReport | null = null;
-  if (!skipCache) {
-    // Lazy/dynamic import so `better-sqlite3` native binding is only loaded
-    // when caching is actually enabled in the environment. If the native
-    // binding cannot be loaded (different Node ABI or missing build), fall
-    // back to a lightweight in-memory cache to avoid crashing the CLI.
-    try {
-      const cacheMod = await import('./cache/sqlite.js');
-      cache = new cacheMod.SqliteCache(cachePath);
-    } catch (err: any) {
-      // eslint-disable-next-line no-console
-      console.warn('SqliteCache unavailable, using in-memory fallback cache:', err?.message ?? err);
-      const mem = new Map<string, any>();
-      cache = {
-        get<T = any>(key: string): T | null {
-          return (mem.has(key) ? (mem.get(key) as T) : null);
-        },
-        set<T = any>(key: string, value: T) {
-          mem.set(key, value);
-        },
-        delete(key: string) {
-          mem.delete(key);
-        },
-        clear() {
-          mem.clear();
-        },
-      };
-    }
-
-    report = cache.get<QualityReport>(cacheKey);
-    if (report) return report;
+  // Always use the in-process cache implementation (in-memory)
+  try {
+    const cacheMod = await import('./cache/sqlite.js');
+    cache = new cacheMod.SqliteCache(cachePath);
+  } catch (err: any) {
+    // eslint-disable-next-line no-console
+    console.warn('Cache module unavailable, using fallback in-memory cache:', err?.message ?? err);
+    const mem = new Map<string, any>();
+    cache = {
+      get<T = any>(key: string): T | null {
+        return (mem.has(key) ? (mem.get(key) as T) : null);
+      },
+      set<T = any>(key: string, value: T) {
+        mem.set(key, value);
+      },
+      delete(key: string) {
+        mem.delete(key);
+      },
+      clear() {
+        mem.clear();
+      },
+    };
   }
+
+  report = cache.get<QualityReport>(cacheKey);
+  if (report) return report;
 
   const useReal = String(process.env.USE_REAL_DATA ?? '').toLowerCase() === 'true';
 
@@ -68,7 +62,7 @@ export async function generateReport(tickerInput: string): Promise<QualityReport
     // service may still be instantiated (requests will likely fail and be
     // caught later, which triggers the mock fallback behavior in tests).
     const marketMod = await import('./services/marketData.finnhub.js');
-    const secMod = await import('./services/secEdgar.edgar');
+    const secMod = await import('./services/secEdgar.edgar.js');
     marketService = new marketMod.FinnhubMarketDataService();
     secService = new secMod.SecEdgarServiceEdgar();
     if (!process.env.FINNHUB_KEY) {
@@ -94,7 +88,7 @@ export async function generateReport(tickerInput: string): Promise<QualityReport
       filings = await new MockSecEdgarService().fetchSignals(ticker);
       report = assembleReport(ticker, market, filings, new Date());
       report.dataSource = 'Partial: real service failed, used mock data';
-      if (!skipCache && cache) cache.set(cacheKey, report);
+      if (cache) cache.set(cacheKey, report);
       return report;
     }
   } else {
@@ -104,7 +98,7 @@ export async function generateReport(tickerInput: string): Promise<QualityReport
 
   report = assembleReport(ticker, market, filings, new Date());
   report.dataSource = useReal && process.env.FINNHUB_KEY ? 'Finnhub + SEC EDGAR' : 'Mock data (deterministic)';
-  if (!skipCache && cache) cache.set(cacheKey, report);
+  if (cache) cache.set(cacheKey, report);
 
   return report;
 }

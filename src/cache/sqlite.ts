@@ -1,5 +1,3 @@
-import Database from 'better-sqlite3';
-
 import { calculateExpiry, defaultPolicy, isExpired, shouldTrim, type CachePolicy } from './policy.js';
 
 interface CacheEntry<T> {
@@ -8,69 +6,59 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
+/**
+ * In-memory cache implementation that preserves the SqliteCache API used in the codebase.
+ * This removes the native `better-sqlite3` dependency and keeps behavior deterministic for tests.
+ */
 export class SqliteCache {
-  private db: Database.Database;
+  private store: Map<string, CacheEntry<any>> = new Map();
   private policy: CachePolicy;
 
-  constructor(path: string, policy: CachePolicy = defaultPolicy) {
-    this.db = new Database(path);
+  constructor(_path?: string, policy: CachePolicy = defaultPolicy) {
     this.policy = policy;
-    this.ensureTable();
-  }
-
-  private ensureTable() {
-    this.db
-      .prepare(
-        'CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT NOT NULL, expiresAt INTEGER NOT NULL)'
-      )
-      .run();
   }
 
   get<T>(key: string): T | null {
-    const row = this.db.prepare('SELECT value, expiresAt FROM cache WHERE key = ?').get(key) as { value: string; expiresAt: number } | undefined;
-    if (!row) return null;
-
-    if (isExpired(row.expiresAt)) {
+    const entry = this.store.get(key);
+    if (!entry) return null;
+    if (isExpired(entry.expiresAt)) {
       this.delete(key);
       return null;
     }
-
-    try {
-      return JSON.parse(row.value) as T;
-    } catch (error) {
-      this.delete(key);
-      return null;
-    }
+    return entry.value as T;
   }
 
   set<T>(key: string, value: T, ttlSeconds: number = this.policy.ttlSeconds) {
     const expiresAt = calculateExpiry(ttlSeconds);
-    const payload = JSON.stringify(value);
-    this.db
-      .prepare('INSERT OR REPLACE INTO cache (key, value, expiresAt) VALUES (?, ?, ?)')
-      .run(key, payload, expiresAt);
+    this.store.set(key, { key, value, expiresAt });
     this.trim();
   }
 
   delete(key: string) {
-    this.db.prepare('DELETE FROM cache WHERE key = ?').run(key);
+    this.store.delete(key);
   }
 
   clear() {
-    this.db.prepare('DELETE FROM cache').run();
+    this.store.clear();
   }
 
   trim() {
-    // Remove expired entries first.
-    this.db.prepare('DELETE FROM cache WHERE expiresAt <= ?').run(Date.now());
+    const now = Date.now();
+    // Remove expired entries
+    for (const [k, v] of this.store.entries()) {
+      if (isExpired(v.expiresAt)) this.store.delete(k);
+    }
 
-    const countRow = this.db.prepare('SELECT COUNT(*) as count FROM cache').get() as { count: number } | undefined;
-    const count = countRow?.count ?? 0;
+    const count = this.store.size;
     if (!shouldTrim(count, this.policy)) return;
 
     const overflow = count - this.policy.maxEntries;
     if (overflow <= 0) return;
 
-    this.db.prepare('DELETE FROM cache WHERE key IN (SELECT key FROM cache ORDER BY expiresAt ASC LIMIT ?)').run(overflow);
+    // Remove the oldest by expiresAt (ascending)
+    const items = Array.from(this.store.values()).sort((a, b) => a.expiresAt - b.expiresAt);
+    for (let i = 0; i < overflow; i++) {
+      this.store.delete(items[i].key);
+    }
   }
 }

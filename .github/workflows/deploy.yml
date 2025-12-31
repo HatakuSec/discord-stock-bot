@@ -1,0 +1,117 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install pnpm
+        run: npm install -g pnpm@9
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run tests
+        run: pnpm test --silent
+
+      - name: Build
+        run: pnpm build
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v2
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v4
+        with:
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/discord-stock-bot:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/discord-stock-bot:latest
+
+      - name: Setup Kubeconfig
+        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        run: echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > $HOME/.kube/config
+
+      - name: Helm lint
+        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        run: |
+          # Install helm from the release tarball and extract the binary
+          curl -fsSL -o /tmp/helm.tar.gz https://get.helm.sh/helm-v3.12.0-linux-amd64.tar.gz
+          mkdir -p /tmp/helm && tar -xzf /tmp/helm.tar.gz -C /tmp/helm
+          sudo mv /tmp/helm/linux-amd64/helm /usr/local/bin/helm
+          helm version || true
+          helm lint charts/discord-stock-bot || true
+
+      - name: Smoke test image
+        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        run: |
+          # Pull and run the built image briefly and check /healthz to catch runtime failures
+          docker pull ghcr.io/${{ github.repository_owner }}/discord-stock-bot:${{ github.sha }} || true
+          docker run -d --name discord-stock-bot-smoke -e PORT=3000 -p 3002:3000 ghcr.io/${{ github.repository_owner }}/discord-stock-bot:${{ github.sha }} || true
+          sleep 5
+          if ! curl -fsS http://localhost:3002/healthz; then
+            docker logs discord-stock-bot-smoke || true
+            docker rm -f discord-stock-bot-smoke || true
+            exit 1
+          fi
+          docker rm -f discord-stock-bot-smoke || true
+
+      - name: Install kubectl and create k8s secret from GitHub secrets
+        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+          DISCORD_GUILD_ID: ${{ secrets.DISCORD_GUILD_ID }}
+          FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
+          USE_REAL_DATA: ${{ secrets.USE_REAL_DATA }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          # install kubectl
+          curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          chmod +x kubectl
+          sudo mv kubectl /usr/local/bin/
+
+          if [ -z "${DISCORD_TOKEN}" ]; then
+            echo "DISCORD_TOKEN not set; skipping creation of k8s secret (you can provide secrets via values or existingSecret)."
+            exit 0
+          fi
+
+          # ensure namespace exists
+          kubectl create namespace ${K8S_NAMESPACE:-default} --dry-run=client -o yaml | kubectl apply -f -
+
+          # create or update a generic secret with the required env vars
+          kubectl create secret generic discord-stock-bot-secrets \
+            --from-literal=DISCORD_TOKEN="${DISCORD_TOKEN}" \
+            --from-literal=DISCORD_CLIENT_ID="${DISCORD_CLIENT_ID}" \
+            --from-literal=DISCORD_GUILD_ID="${DISCORD_GUILD_ID}" \
+            --from-literal=FINNHUB_KEY="${FINNHUB_KEY}" \
+            --from-literal=USE_REAL_DATA="${USE_REAL_DATA}" \
+            --from-literal=SEC_USER_AGENT="${SEC_USER_AGENT}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Deploy to k8s
+        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/discord-stock-bot:${{ github.sha }}
+        run: |
+          helm upgrade --install discord-stock-bot charts/discord-stock-bot \
+            --set image.repository=ghcr.io/${{ github.repository_owner }}/discord-stock-bot \
+            --set image.tag=${{ github.sha }} \
+            --set existingSecret=discord-stock-bot-secrets \
+            --namespace ${K8S_NAMESPACE:-default} --create-namespace

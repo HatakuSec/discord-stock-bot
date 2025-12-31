@@ -4,7 +4,7 @@ Local CLI that generates a fundamentals-based quality report for a stock ticker.
 
 ## What it does
 - Validates a ticker, pulls mocked market and filing signals, scores them into a 0-100 quality score with tiers, and renders a markdown report to stdout.
-- Caches reports locally in SQLite with TTL to avoid repeated fetches when mocks are later replaced with live calls.
+ - Uses an in-memory cache with TTL to avoid repeated work during a single process run.
 - Includes unit tests for validation, scoring buckets, and cache eviction.
 
 ## Safety / disclaimer
@@ -12,12 +12,16 @@ Not financial advice. For educational purposes only. Mocked data is not real and
 
 ## Quick start
 1. Install deps: `pnpm install`
-2. Run CLI (mock data): `pnpm dev -- AAPL`
-
-Run with real Finnhub data (requires `FINNHUB_KEY`):
+2. Run in development (long-lived server + Discord bot):
 
 ```bash
-FINNHUB_KEY=<your_key> USE_REAL_DATA=true pnpm dev -- AAPL
+pnpm dev
+```
+
+To run the CLI-only report (one-off) use:
+
+```bash
+FINNHUB_KEY=<your_key> USE_REAL_DATA=true pnpm dev -- <TICKER>
 ```
 
 ## Scripts
@@ -29,13 +33,16 @@ FINNHUB_KEY=<your_key> USE_REAL_DATA=true pnpm dev -- AAPL
 - `pnpm format`: Prettier write
 
 ## Env vars
-- `CACHE_PATH` (default `./cache.sqlite`): SQLite cache file path
-- `CACHE_TTL_SECONDS` (default `86400`): TTL for cached reports
+ - `CACHE_TTL_SECONDS` (default `86400`): TTL for cached reports (in-memory)
+ - `LOG_LEVEL` (default `info`)
+ - `PORT` (default `3000`): port for health server
 - `LOG_LEVEL` (default `info`)
  - `USE_REAL_DATA` (default `false`): when `true` the CLI loads real services (`finnhub` + `sec edgar`) instead of mocks
  - `FINNHUB_KEY`: required when `USE_REAL_DATA=true` to enable Finnhub requests
  - `FINNHUB_DEBUG` (optional): set to `true` to print raw Finnhub JSON responses to aid debugging/mapping
- - `SKIP_CACHE` (optional): set to `true` to bypass the SQLite cache and use an in-memory fallback (useful when native `better-sqlite3` binaries are unavailable)
+ - `CACHE_TTL_SECONDS` (default `86400`): TTL for cached reports (in-memory)
+ - `LOG_LEVEL` (default `info`)
+ - `PORT` (default `3000`): port for health server
 
 ## Data sources (current phase)
 - Market data: mocked via `MockMarketDataService`
@@ -48,10 +55,36 @@ When `USE_REAL_DATA=true` the project dynamically loads real implementations:
 
 There is a helper debug script `scripts/finnhub_debug.mjs` that fetches `profile`, `quote`, `metric`, and `financials` for a symbol and writes `tmp/finnhub_<SYMBOL>_<endpoint>.json` for inspection.
 
+## Docker & Kubernetes
+
+We provide a `Dockerfile` and a Helm chart under `charts/discord-stock-bot` to deploy the long-lived service (Discord bot + health server).
+
+Build and push image locally (example using GHCR):
+
+```bash
+docker build -t ghcr.io/<org>/discord-stock-bot:dev .
+docker push ghcr.io/<org>/discord-stock-bot:dev
+```
+
+Install via Helm (adjust secrets/values as needed):
+
+```bash
+helm upgrade --install discord-stock-bot charts/discord-stock-bot \
+	--set image.repository=ghcr.io/<org>/discord-stock-bot \
+	--set image.tag=dev
+```
+
+Secrets required (provide via `existingSecret` or values):
+- `DISCORD_TOKEN` — Bot token
+- `DISCORD_CLIENT_ID` — Application client id
+- `FINNHUB_KEY` — Finnhub API key (optional; adapter degrades to mocks)
+- `SEC_USER_AGENT` — Contact email for SEC requests
+
+
 Swap in real implementations later by conforming to the service interfaces under `src/services/`.
 
 ## Caching policy
-- Backed by `better-sqlite3` with a `cache` table storing JSON payloads and expirations.
+- In-memory cache storing recent `QualityReport` payloads with an expiry timestamp.
 - TTL defaults to 1 day; configurable via env.
 - Max entries default 1000; oldest expirations are trimmed when exceeded.
 
