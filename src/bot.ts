@@ -127,8 +127,8 @@ export async function startBot(opts: Options = {}) {
       logger.error({ err }, 'interaction handler error');
       try {
         const i: any = interaction;
-        // @ts-expect-error runtime error shape may vary
-        if (err?.message?.includes && i.deferred) {
+        // runtime error shape may vary; guard before calling includes
+        if (err && typeof err.message === 'string' && err.message.includes && i.deferred) {
           await i.editReply({ content: `Error: ${String(err.message ?? err)}` });
         } else if (!i.replied) {
           await i.reply({ content: `Error: ${String(err.message ?? err)}`, ephemeral: true });
