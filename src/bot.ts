@@ -95,6 +95,11 @@ export async function startBot(opts: Options = {}) {
       if (!interaction.isCommand()) return;
       if (interaction.commandName !== 'report') return;
 
+      logger.info(
+        { evt: 'interaction.received', user: interaction.user?.id, guildId: interaction.guildId, channelId: interaction.channelId, command: interaction.commandName },
+        'interaction received'
+      );
+
       const tickerRaw = String((interaction as any).options?.getString('ticker', true) ?? '').trim();
       // quick validation
       if (!/^[A-Za-z0-9.-]{1,10}$/.test(tickerRaw)) {
@@ -104,9 +109,12 @@ export async function startBot(opts: Options = {}) {
 
       await interaction.deferReply({ ephemeral: true });
 
+      logger.info({ evt: 'interaction.processing.start', command: 'report' }, 'processing report');
+
       const release = await sem.acquire();
       try {
         const ticker = validateTicker(tickerRaw);
+        const start = Date.now();
         const report = await generateReport(ticker);
         const md = renderMarkdown(report);
         const embed = buildReportEmbed(report);
@@ -120,6 +128,8 @@ export async function startBot(opts: Options = {}) {
           // send a rich embed inline
           await interaction.editReply({ embeds: [embed as any] });
         }
+        const took = Date.now() - start;
+        logger.info({ evt: 'interaction.processing.complete', ticker, tookMs: took }, 'finished processing report');
       } finally {
         release();
       }
