@@ -24,7 +24,12 @@ jobs:
 
       - name: Setup Kubeconfig
         if: ${{ env.KUBECONFIG_B64 != '' }}
-        run: echo "${{ env.KUBECONFIG_B64 }}" | base64 -d > $HOME/.kube/config
+        run: |
+          # ensure kube config directory exists, then write and export KUBECONFIG
+          mkdir -p "$HOME/.kube"
+          echo "${{ env.KUBECONFIG_B64 }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config" || true
+          echo "KUBECONFIG=$HOME/.kube/config" >> $GITHUB_ENV
 
       - name: Helm lint
         if: ${{ env.KUBECONFIG_B64 != '' }}
@@ -69,6 +74,18 @@ jobs:
             --from-literal=SEC_USER_AGENT="${SEC_USER_AGENT}" \
             --dry-run=client -o yaml | kubectl apply -f -
 
+      - name: Create or patch GHCR pull-secret
+        if: ${{ env.KUBECONFIG_B64 != '' }}
+        run: |
+          # create or update a docker-registry secret so cluster nodes can pull from ghcr.io
+          kubectl create secret docker-registry ghcr-creds \
+            --namespace ${K8S_NAMESPACE:-default} \
+            --docker-server=ghcr.io \
+            --docker-username="${{ github.actor }}" \
+            --docker-password="${{ secrets.GHCR_PAT }}" \
+            --dry-run=client -o yaml \
+          | kubectl apply -f -
+
       - name: Deploy to k8s (helm)
         if: ${{ env.KUBECONFIG_B64 != '' }}
         run: |
@@ -77,4 +94,5 @@ jobs:
             --set image.repository=ghcr.io/${{ env.OWNER_LC }}/discord-stock-bot \
             --set image.tag=${{ github.event.inputs.image_tag }} \
             --set existingSecret=discord-stock-bot-secrets \
+            --set image.pullSecrets={ghcr-creds} \
             --namespace ${K8S_NAMESPACE:-default} --create-namespace

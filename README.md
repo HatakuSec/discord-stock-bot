@@ -74,11 +74,33 @@ helm upgrade --install discord-stock-bot charts/discord-stock-bot \
 	--set image.tag=dev
 ```
 
+- Private registry / GHCR notes
+
+- If your image is hosted on GitHub Container Registry (GHCR) and is private, the cluster needs credentials to pull it. Create a Personal Access Token (fine-grained or classic) with Packages read access and add it as a repository secret named `GHCR_PAT`.
+
+- Create a `docker-registry` secret in the target namespace (example):
+
+```bash
+kubectl create secret docker-registry ghcr-creds \
+	--namespace default \
+	--docker-server=ghcr.io \
+	--docker-username="YOUR_GITHUB_USERNAME" \
+	--docker-password="<GHCR_PAT>" \
+	--docker-email="you@example.com"
+```
+
+- You can also let the deploy workflow create this secret automatically if you provide `GHCR_PAT` as a repository secret; the workflow will create `ghcr-creds` for the target namespace.
+
 Secrets required (provide via `existingSecret` or values):
 - `DISCORD_TOKEN` — Bot token
 - `DISCORD_CLIENT_ID` — Application client id
 - `FINNHUB_KEY` — Finnhub API key (optional; adapter degrades to mocks)
 - `SEC_USER_AGENT` — Contact email for SEC requests
+
+Helm chart knobs for pulling private images:
+
+- `values.image.pullSecrets` (array): list of image pull secret names to add to the Pod spec (e.g. `['ghcr-creds']`).
+- `existingSecret`: if set, the chart will mount the named secret into the container environment instead of using individual values.
 
 
 Swap in real implementations later by conforming to the service interfaces under `src/services/`.
