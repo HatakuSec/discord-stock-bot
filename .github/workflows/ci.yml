@@ -9,6 +9,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+        contents: read
+        packages: write
     steps:
       - uses: actions/checkout@v4
       - name: Set lower case owner name
@@ -37,7 +40,9 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          # Use a Personal Access Token with `write:packages` (and `repo` if the repo is private).
+          # Create a PAT and store it as the `GHCR_PAT` repository secret.
+          password: ${{ secrets.GHCR_PAT }}
 
       - name: Build and push image
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
