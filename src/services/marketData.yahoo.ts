@@ -1,4 +1,3 @@
-import { fetch } from 'undici';
 import { httpGetJson } from '../util/http.js';
 import type { MarketSnapshot, Ticker } from '../core/types.js';
 

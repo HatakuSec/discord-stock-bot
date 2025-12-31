@@ -7,7 +7,7 @@ import pino from 'pino';
 import { assembleReport } from './core/score/scorer.js';
 import { renderMarkdown } from './core/render/markdown.js';
 import { validateTicker } from './core/validate.js';
-import type { QualityReport, Ticker } from './core/types.js';
+import type { QualityReport } from './core/types.js';
 import { MockMarketDataService, MockSecEdgarService } from './services/index.js';
 
 export async function generateReport(tickerInput: string): Promise<QualityReport> {

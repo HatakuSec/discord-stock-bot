@@ -1,4 +1,5 @@
 import type { FilingSignals, MarketSnapshot, MetricScore, QualityReport, QualityScore, Ticker } from '../types.js';
+
 import { metricRules, tierForScore } from './rules.js';
 
 function scoreMetric(key: keyof MarketSnapshot, value: number, sector?: string): MetricScore {

@@ -1,4 +1,5 @@
 import { fetch } from 'undici';
+
 import { httpGetJson } from '../util/http.js';
 import type { FilingSignals, Ticker } from '../core/types.js';
 

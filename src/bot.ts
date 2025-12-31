@@ -1,10 +1,12 @@
 import pino from 'pino';
 import { Client, GatewayIntentBits, AttachmentBuilder } from 'discord.js';
+
 import { validateTicker } from './core/validate.js';
-import { generateReport } from './index.js';
 import { renderMarkdown } from './core/render/markdown.js';
 import { buildReportEmbed } from './core/render/discord.js';
 import { shouldAttachReport, makeReportFilename } from './bot-utils.js';
+
+import { generateReport } from './index.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 
@@ -95,7 +97,7 @@ export async function startBot(opts: Options = {}) {
 
       const tickerRaw = String((interaction as any).options?.getString('ticker', true) ?? '').trim();
       // quick validation
-      if (!/^[A-Za-z0-9.\-]{1,10}$/.test(tickerRaw)) {
+      if (!/^[A-Za-z0-9.-]{1,10}$/.test(tickerRaw)) {
         await interaction.reply({ content: 'Invalid ticker format', ephemeral: true });
         return;
       }
@@ -125,7 +127,8 @@ export async function startBot(opts: Options = {}) {
       logger.error({ err }, 'interaction handler error');
       try {
         const i: any = interaction;
-        if (/** @ts-ignore */ err?.message?.includes && i.deferred) {
+        // runtime error shape may vary; guard before calling includes
+        if (err && typeof err.message === 'string' && err.message.includes && i.deferred) {
           await i.editReply({ content: `Error: ${String(err.message ?? err)}` });
         } else if (!i.replied) {
           await i.reply({ content: `Error: ${String(err.message ?? err)}`, ephemeral: true });
