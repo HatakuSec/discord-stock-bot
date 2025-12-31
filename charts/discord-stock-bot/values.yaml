@@ -3,7 +3,7 @@ replicaCount: 1
 image:
   repository: ghcr.io/hatakusec/discord-stock-bot
   tag: "latest"
-  pullPolicy: IfNotPresent
+  pullPolicy: Always
   # Optional list of image pull secrets to allow pulling from private registries (e.g. ghcr-creds)
   pullSecrets: []
 

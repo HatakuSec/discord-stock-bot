@@ -74,3 +74,11 @@
 
 - `src/core/score/rules.ts` — `metricRules`, `bySector` buckets, and tier thresholds.
 
+### Image pull behavior and caches
+
+- Kubernetes nodes may cache previously-pulled images by tag. To avoid running a stale/cached image (or an image built for the wrong architecture), either:
+  - Deploy by immutable digest (`ghcr.io/<org>/discord-stock-bot@sha256:<DIGEST>`), or
+  - Set `image.pullPolicy: Always` so kubelet checks the registry for the most recent manifest for the tag.
+
+- On k3s (containerd) nodes a stale, wrong-arch image can remain on disk. If you see `exec format error`, remove the cached image on the node (e.g., `sudo ctr -n k8s.io images rm <ref>`) and let the node pull the correct platform image.
+

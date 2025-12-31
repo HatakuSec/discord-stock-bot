@@ -71,7 +71,8 @@ Install via Helm (adjust secrets/values as needed):
 ```bash
 helm upgrade --install discord-stock-bot charts/discord-stock-bot \
 	--set image.repository=ghcr.io/<org>/discord-stock-bot \
-	--set image.tag=dev
+	--set image.tag=dev \
+	--set image.pullPolicy=Always
 ```
 
 - Private registry / GHCR notes
@@ -101,6 +102,12 @@ Helm chart knobs for pulling private images:
 
 - `values.image.pullSecrets` (array): list of image pull secret names to add to the Pod spec (e.g. `['ghcr-creds']`).
 - `existingSecret`: if set, the chart will mount the named secret into the container environment instead of using individual values.
+
+Deployment recommendations:
+
+- Prefer deploying by digest (immutable): have CI capture the pushed image digest and deploy `ghcr.io/<org>/discord-stock-bot@sha256:<DIGEST>` to guarantee the exact artifact runs on the cluster.
+- If using mutable tags (e.g., `latest`), set `image.pullPolicy=Always` so kubelet checks the registry and pulls the tag's current digest rather than using a possibly stale cached copy.
+- For CI-driven rollouts, include the image digest or a `deployTimestamp` annotation in the Helm upgrade so Helm triggers a new ReplicaSet even when using the same tag.
 
 
 Swap in real implementations later by conforming to the service interfaces under `src/services/`.
