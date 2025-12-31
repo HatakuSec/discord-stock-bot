@@ -8,6 +8,8 @@ on:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    env:
+      KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,11 +46,11 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/discord-stock-bot:latest
 
       - name: Setup Kubeconfig
-        if: ${{ secrets.KUBECONFIG_B64 != '' }}
-        run: echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > $HOME/.kube/config
+        if: ${{ env.KUBECONFIG_B64 != '' }}
+        run: echo "${{ env.KUBECONFIG_B64 }}" | base64 -d > $HOME/.kube/config
 
       - name: Helm lint
-        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        if: ${{ env.KUBECONFIG_B64 != '' }}
         run: |
           # Install helm from the release tarball and extract the binary
           curl -fsSL -o /tmp/helm.tar.gz https://get.helm.sh/helm-v3.12.0-linux-amd64.tar.gz
@@ -58,7 +60,7 @@ jobs:
           helm lint charts/discord-stock-bot || true
 
       - name: Smoke test image
-        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        if: ${{ env.KUBECONFIG_B64 != '' }}
         run: |
           # Pull and run the built image briefly and check /healthz to catch runtime failures
           docker pull ghcr.io/${{ github.repository_owner }}/discord-stock-bot:${{ github.sha }} || true
@@ -72,7 +74,7 @@ jobs:
           docker rm -f discord-stock-bot-smoke || true
 
       - name: Install kubectl and create k8s secret from GitHub secrets
-        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        if: ${{ env.KUBECONFIG_B64 != '' }}
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
@@ -105,7 +107,7 @@ jobs:
             --dry-run=client -o yaml | kubectl apply -f -
 
       - name: Deploy to k8s
-        if: ${{ secrets.KUBECONFIG_B64 != '' }}
+        if: ${{ env.KUBECONFIG_B64 != '' }}
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/discord-stock-bot:${{ github.sha }}
         run: |
