@@ -3,14 +3,14 @@ import type { QualityReport } from '../types';
 export function renderMarkdown(report: QualityReport): string {
   const lines: string[] = [];
   lines.push(`# ${report.ticker} Quality Snapshot`);
-  lines.push(`As of ${new Date(report.asOf).toLocaleDateString('en-US')}`);
+  lines.push(`As of ${new Date(report.asOf).toLocaleDateString('en-GB')}`);
   // Price snapshot (if available)
   if (report.market.price !== undefined) {
     lines.push('');
     const priceChange = report.market.priceChange ?? 0;
     const priceChangePercent = report.market.priceChangePercent ?? 0;
     const priceLine = `$${report.market.price.toFixed(2)} ` +
-      `(${priceChange >= 0 ? '+' : ''}${priceChange.toFixed(2)}, ${(priceChangePercent * 100).toFixed(2)}%)`;
+      `(${priceChange >= 0 ? '+' : ''}${priceChange.toFixed(2)}, ${priceChangePercent >= 0 ? '+' : ''}${priceChangePercent.toFixed(2)}%)`;
     lines.push(priceLine);
     const meta: string[] = [];
     if (report.market.marketCap) meta.push(`Market cap: $${Math.round(report.market.marketCap).toLocaleString()}`);

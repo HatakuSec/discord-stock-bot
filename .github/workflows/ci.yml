@@ -12,8 +12,15 @@ jobs:
     permissions:
         contents: read
         packages: write
+        pull-requests: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan for secrets with gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Set lower case owner name
         run: |
           echo "OWNER_LC=${OWNER,,}" >> $GITHUB_ENV
@@ -27,6 +34,8 @@ jobs:
           cache: 'pnpm'
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Audit dependencies
+        run: pnpm audit --audit-level=high || true
       - name: Lint
         run: pnpm lint
       - name: Test

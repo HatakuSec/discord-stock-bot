@@ -1,76 +1,139 @@
-*** Updated architecture (compact) ***
+# Architecture
 
-### What this project does
+This document describes the runtime architecture of `discord-stock-bot`: a long-lived Node.js service that runs a Discord client alongside an HTTP health server.
 
-- Local CLI that produces a fundamentals-based "Quality Snapshot" for a ticker and prints Markdown.
-- Run: `pnpm dev -- <TICKER>` (CLI uses `tsx` to run ESM TypeScript).
+## Overview
 
-### Request flow (short)
+```
+┌──────────────────────────────────────────────────────────┐
+│                      server.ts                           │
+│  ┌─────────────────┐      ┌────────────────────────────┐ │
+│  │   health.ts     │      │         bot.ts             │ │
+│  │  /healthz       │      │  Discord.js client         │ │
+│  │  /readyz        │      │  /report <TICKER> command  │ │
+│  └─────────────────┘      └────────────────────────────┘ │
+└──────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+                       ┌──────────────┐
+                       │  index.ts    │
+                       │ generateReport()
+                       └──────────────┘
+                              │
+              ┌───────────────┴───────────────┐
+              ▼                               ▼
+     ┌─────────────────┐             ┌─────────────────┐
+     │ MarketData      │             │ SecEdgar        │
+     │ (Finnhub/Mock)  │             │ (EDGAR/Mock)    │
+     └─────────────────┘             └─────────────────┘
+              │                               │
+              └───────────────┬───────────────┘
+                              ▼
+                       ┌──────────────┐
+                       │   scorer.ts  │
+                       │ buildQualityScore()
+                       └──────────────┘
+                              │
+                              ▼
+                       ┌──────────────┐
+                       │  Renderers   │
+                       │ discord.ts / │
+                       │ markdown.ts  │
+                       └──────────────┘
+```
 
-1. Arg parse: `src/index.ts` → first non-flag arg is ticker.
-2. Validate: `src/core/validate.ts` (Zod) → trims and uppercases input or throws.
-3. Cache: `src/cache/sqlite.ts` → `get('report:<TICKER>')` (if valid and not expired → render). `SKIP_CACHE=true` bypasses cache (useful for demos/tests when native SQLite binding is unavailable).
-4. Fetch (on miss): by default the deterministic mocks `MockMarketDataService` + `MockSecEdgarService` provide market + filings. Set `USE_REAL_DATA=true` to dynamically load real services: Finnhub and SEC EDGAR (requires `FINNHUB_KEY`).
-5. Score: `src/core/score/scorer.ts` → per-metric scores (sector-aware buckets), filing score, normalization to 0–100. Use exported `generateReport(ticker)` for programmatic reuse (e.g., bot integrations).
-6. Persist: `SqliteCache.set(...)` with TTL from `src/cache/policy.ts` (unless `SKIP_CACHE=true`).
-7. Render: `src/core/render/markdown.ts` → Markdown to stdout, includes price/market snapshot and a data-source footer.
+## Components
 
-### What this project does
+### Entry point: `src/server.ts`
 
-- Local CLI that produces a fundamentals-based "Quality Snapshot" for a ticker and prints Markdown.
-- Run: `pnpm dev -- <TICKER>` (CLI uses `tsx` to run ESM TypeScript).
+Starts the health server and Discord bot. Handles graceful shutdown on `SIGTERM`/`SIGINT`.
 
-### Notable recent additions and changes
+### Health server: `src/health.ts`
 
-- **Real services:** `src/services/marketData.finnhub.ts` (Finnhub mapping) and `src/services/secEdgar.edgar.ts` (SEC submissions + filing-text heuristics). Both are optional and enabled via `USE_REAL_DATA=true` (set `FINNHUB_KEY` to enable Finnhub).
-- **Real services:** `src/services/marketData.finnhub.ts` (Finnhub mapping) and `src/services/secEdgar.edgar.ts` (SEC submissions + filing-text heuristics). Both are optional and enabled via `USE_REAL_DATA=true` (set `FINNHUB_KEY` to enable Finnhub). Use `FINNHUB_DEBUG=true` to dump raw Finnhub JSON for mapping diagnostics.
-3. Cache: `src/cache/sqlite.ts` → in-memory cache used within the process (`get('report:<TICKER>')`). No persistent SQLite storage is used.
-- **Types extended:** `MarketSnapshot` now includes `sector`, `industry`, and price/market metadata (`price`, `marketCap`, `volume`, `52wkHigh/Low`, `beta`, etc.).
-- **Scoring:** Rules in `src/core/score/rules.ts` support `bySector` buckets. `scorer.ts` uses sector-aware buckets when available and coerces missing metric values to `0` before scoring.
-6. Persist: `SqliteCache.set(...)` stores data in-process with TTL from `src/cache/policy.ts`.
-- **Cache handling:** `SqliteCache` (uses `better-sqlite3`) remains the persistent cache. Tests and demos can avoid native module issues by using `SKIP_CACHE=true`; tests mock or replace the cache with an in-memory substitute.
-- **Cache handling:** `SqliteCache` (uses `better-sqlite3`) remains the persistent cache. Tests and demos can avoid native module issues by using `SKIP_CACHE=true`; tests mock or replace the cache with an in-memory substitute. The implementation lazily imports `better-sqlite3` and falls back to an in-memory cache when native bindings are unavailable.
-- **Runtime guard:** `src/index.ts` no longer auto-executes `main()` on import in test contexts — it uses a runtime check/async IIFE to only run when invoked as the main script. This prevents `process.exit` during tests.
-- **Error handling:** Real-service fetches are wrapped in try/catch and fall back to mocks on failure; fallbacks set `report.dataSource` to indicate partial/mock data.
-- **Flags:** `USE_REAL_DATA` toggles real vs mock services; no persistent cache is used by default.
-- **Cache handling:** `SqliteCache` is an in-memory implementation; tests use the same in-memory behavior.
-- **Sector-aware:** `profitMargin`, `debtToEquity`, and `freeCashFlowYield` include `bySector` buckets for certain sectors (e.g., Technology, Financials).
-- **Filing discipline:** computed in `scorer.ts` as 3 boolean flags × 5 points (max 15).
-- **Normalization:** `totalRaw` divided by `maxPossible` (sum of top-bucket points × weight + 15) and scaled to 0–100; tiers via `tierForScore` (>=85 Excellent, >=70 Good, >=50 Fair, else Poor).
+- `GET /healthz` — liveness probe (always 200)
+- `GET /readyz` — readiness probe (200 when bot is connected)
 
-### Data sources & caching
+### Discord bot: `src/bot.ts`
 
-- **Real (optional):**
-  - `src/services/marketData.finnhub.ts` → Finnhub mapping. Computes metrics like free-cash-flow yield as `freeCashflow / marketCap * 100` and defensively handles missing fields. Notes:
-    - Prefers per-share metrics (e.g., `revenuePerShareTTM`, `fcfPerShareTTM`) and scales by `profile.shareOutstanding` when appropriate.
-    - Calls the documented `stock/financials-reported` endpoint and — when that returns empty or HTML for certain keys/plans — resolves the issuer's CIK via `src/services/secEdgar.edgar.ts` and retries `stock/financials-reported?cik=` as a fallback.
-  - `src/services/secEdgar.edgar.ts` → SEC EDGAR submissions JSON and filing-text extraction. Includes a `User-Agent` header per SEC policies (replace the placeholder contact email before heavy use). It exposes `resolveCIK(ticker)` used by the Finnhub adapter when the `symbol=` financials response is unusable.
+- Connects using `discord.js`
+- Registers the `/report` slash command (guild-scoped if `DISCORD_GUILD_ID` set, otherwise global)
+- Uses a semaphore to limit concurrent report generation
+- Defers reply, generates report, then edits with embed or attachment
 
-- **Cache:** `src/cache/sqlite.ts` persists JSON `QualityReport` with `expiresAt`. `src/cache/policy.ts` sets TTL (`CACHE_TTL_SECONDS`, default 86400) and `maxEntries`. Tests mock or replace the cache to avoid requiring `better-sqlite3` native builds.
+### Report generation: `src/index.ts`
 
-### Tests and CI notes
+- `generateReport(ticker)` — main entry point
+- Validates ticker, checks in-memory cache, fetches data, scores, and caches result
+- Dynamically loads real services (Finnhub + EDGAR) if `USE_REAL_DATA=true`
+- Falls back to mocks on failure
 
-- Unit tests live under `test/` and include:
-  - `test/validate.test.ts` — ticker validation behavior.
-  - `test/marketData.yahoo.test.ts` — mapping from Yahoo response to `MarketSnapshot` fields. (Note: Yahoo wiring has been replaced by Finnhub; add `marketData.finnhub` tests that mock metric/financials shapes and the CIK fallback.)
-  - `test/secEdgar.edgar.test.ts` — EDGAR fetching/parsing heuristics (mocks `undici.fetch`).
-  - `test/generateReport.test.ts` — integration-style test asserting fallback behavior when real services fail.
+### Adapters
 
-- Practical notes:
-  - The repo has been adjusted so tests don't auto-run the CLI (guard around `main()`), and `undici.fetch` is mocked at module load time when needed to avoid redefining non-configurable globals.
-  - A Node 20 runtime is recommended for local development (native module ABI compatibility with `better-sqlite3`). When native builds aren't available, use `SKIP_CACHE=true` for demos/tests.
+| File | Description |
+|------|-------------|
+| `src/services/marketData.finnhub.ts` | Finnhub adapter (profile, quote, metrics, financials) |
+| `src/services/secEdgar.edgar.ts` | SEC EDGAR adapter (CIK resolution, filing signals) |
+| `src/services/marketData.ts` | Mock market data (deterministic per ticker) |
+| `src/services/secEdgar.ts` | Mock filing signals |
 
-### Per-file index (one-liners)
+### Scoring: `src/core/score/`
 
-- `src/core/types.ts` — domain types for market, filings, scores, and the report (includes sector/industry and price/market metadata).
-- `src/core/validate.ts` — Zod-based ticker validation & normalization.
-- `src/core/score/rules.ts` — `metricRules`, `bySector` buckets, and tier thresholds.
-- `src/core/score/scorer.ts` — scoring logic, coerces missing metric values to numeric defaults, computes filing discipline score, and assembles `QualityReport`.
-- `src/core/render/markdown.ts` — report → Markdown string (header, highlights table, market snapshot, filings, footer with data source).
-- Replace the placeholder contact email in `src/services/secEdgar.edgar.ts` before making many requests to the SEC.
+- `rules.ts` — metric rules with thresholds, weights, and sector-specific buckets
+- `scorer.ts` — applies rules to produce a 0–100 score with tier
 
----
-- `src/core/validate.ts` — Zod-based ticker validation & normalization.
+### Rendering: `src/core/render/`
 
-- `src/core/score/rules.ts` — `metricRules`, `bySector` buckets, and tier thresholds.
+- `discord.ts` — `EmbedBuilder` for rich Discord replies
+- `markdown.ts` — plain markdown for CLI or attachments
+
+### Caching: `src/cache/`
+
+In-memory cache with TTL (default 24h). No persistent storage.
+
+## Deployment
+
+### Dockerfile
+
+Multi-stage build:
+1. Builder stage: installs deps and runs `tsc`
+2. Runtime stage: copies `dist/` and `node_modules`, runs as `node` user
+
+Entry: `node dist/src/server.js`
+
+### Helm chart: `charts/discord-stock-bot/`
+
+- `values.yaml` — image, replicas, env, secrets
+- `templates/deployment.yaml` — deployment with liveness/readiness probes
+- Supports `existingSecret` for injecting credentials
+- Supports `image.pullSecrets` for private registries
+
+### CI/CD
+
+| Workflow | Trigger | Actions |
+|----------|---------|---------|
+| `ci.yml` | push/PR to main | Lint, test, build, push multi-arch image |
+| `deploy.yml` | manual dispatch | Create secrets, helm upgrade |
+
+## Environment variables
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `DISCORD_TOKEN` | Yes (bot) | — | Bot token |
+| `DISCORD_CLIENT_ID` | Yes (bot) | — | Application client ID |
+| `DISCORD_GUILD_ID` | No | — | Guild for fast command registration |
+| `USE_REAL_DATA` | No | `false` | Enable real adapters |
+| `FINNHUB_KEY` | If real data | — | Finnhub API key |
+| `SEC_USER_AGENT` | If real data | — | Contact email for SEC requests |
+| `PORT` | No | `3000` | Health server port |
+| `LOG_LEVEL` | No | `info` | Pino log level |
+| `CACHE_TTL_SECONDS` | No | `86400` | Cache TTL in seconds |
+
+## Security notes
+
+- Never commit `.env` or real credentials
+- Use `existingSecret` in Helm for production
+- CI uses `GHCR_PAT` secret for registry auth
+- Gitleaks runs on every CI build to catch accidental secret commits
+
+
 

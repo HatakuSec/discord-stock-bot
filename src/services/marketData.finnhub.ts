@@ -217,8 +217,9 @@ export class FinnhubMarketDataService {
     }
     // Prefer explicit YoY growth metrics provided by Finnhub if available
     let revenueGrowth = pickMetric(metric?.metric, ['revenueGrowthTTMYoy', 'revenueGrowthQuarterlyYoy', 'revenueGrowthTTM', 'revenueGrowth']) || 0;
-    if (!revenueGrowth && revenuePrev) {
-      revenueGrowth = Number(((revenue - revenuePrev) / Math.abs(revenuePrev) * 100).toFixed(2));
+    if (!revenueGrowth && revenuePrev && Math.abs(revenuePrev) > 0) {
+      const growth = ((revenue - revenuePrev) / Math.abs(revenuePrev)) * 100;
+      revenueGrowth = Number.isFinite(growth) ? Number(growth.toFixed(2)) : 0;
     }
 
     let eps = pickMetric(metric?.metric, ['epsTTM', 'eps', 'epsBasicTTM', 'epsDilutedTTM', 'epsBasicAnnual']);
@@ -253,8 +254,9 @@ export class FinnhubMarketDataService {
     }
     // Prefer explicit EPS YoY metrics
     let epsGrowth = pickMetric(metric?.metric, ['epsGrowthTTMYoy', 'epsGrowthQuarterlyYoy', 'epsGrowthTTM', 'epsGrowth']) || 0;
-    if (!epsGrowth && epsPrev) {
-      epsGrowth = Number(((eps - epsPrev) / Math.abs(epsPrev) * 100).toFixed(2));
+    if (!epsGrowth && epsPrev && Math.abs(epsPrev) > 0) {
+      const growth = ((eps - epsPrev) / Math.abs(epsPrev)) * 100;
+      epsGrowth = Number.isFinite(growth) ? Number(growth.toFixed(2)) : 0;
     }
 
     const returnOnEquity = pickMetric(metric?.metric, ['roeTTM', 'roeAnnual', 'returnOnEquity']);

@@ -18,7 +18,7 @@ export class MockMarketDataService {
       industry: `Industry ${seed % 3}`,
       price: Number((100 + (seed % 50)).toFixed(2)),
       priceChange: Number(((seed % 5) - 2).toFixed(2)),
-      priceChangePercent: Number((((seed % 5) - 2) / 100).toFixed(2)),
+      priceChangePercent: Number(((seed % 5) - 2).toFixed(2)), // already a percentage
       marketCap: Number(((seed % 100) * 1e6).toFixed(0)),
       volume: Number(((seed % 1000) * 100).toFixed(0)),
       avgVolume: Number(((seed % 800) * 80).toFixed(0)),
