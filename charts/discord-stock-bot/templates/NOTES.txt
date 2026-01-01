@@ -1,0 +1,10 @@
+1. Get the application URL by running these commands:
+
+  kubectl get deploy -l app.kubernetes.io/name={{ include "discord-stock-bot.name" . }}
+
+2. To create secrets (if not using existingSecret):
+
+  kubectl create secret generic {{ include "discord-stock-bot.fullname" . }}-secrets \
+    --from-literal=DISCORD_TOKEN='<token>' \
+    --from-literal=DISCORD_CLIENT_ID='<id>' \
+    --from-literal=FINNHUB_KEY='<key>' 
