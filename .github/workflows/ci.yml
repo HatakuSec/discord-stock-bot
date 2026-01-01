@@ -12,6 +12,7 @@ jobs:
     permissions:
         contents: read
         packages: write
+        pull-requests: read
     steps:
       - uses: actions/checkout@v4
       - name: Scan for secrets with gitleaks
