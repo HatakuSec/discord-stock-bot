@@ -1,4 +1,4 @@
-FROM node:20-bullseye-slim AS builder
+FROM node:25-bullseye-slim AS builder
 WORKDIR /app
 
 # install pnpm
@@ -10,7 +10,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-FROM node:20-bullseye-slim
+FROM node:25-bullseye-slim
 WORKDIR /app
 ENV NODE_ENV=production
 
