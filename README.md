@@ -1,131 +1,175 @@
-# discord-stock-bot (phase 1)
+# discord-stock-bot
 
-Local CLI that generates a fundamentals-based quality report for a stock ticker. Services are mocked today so you can run immediately; the core is structured so real market/EDGAR integrations and a Discord bot can be added without rewiring the logic.
+A Discord bot that generates fundamentals-based quality reports for stock tickers. It can run as a long-lived service (Discord client + health server) or as a one-off CLI tool.
 
 ## What it does
-- Validates a ticker, pulls mocked market and filing signals, scores them into a 0-100 quality score with tiers, and renders a markdown report to stdout.
- - Uses an in-memory cache with TTL to avoid repeated work during a single process run.
-- Includes unit tests for validation, scoring buckets, and cache eviction.
 
-## Safety / disclaimer
-Not financial advice. For educational purposes only. Mocked data is not real and should not be used for investment decisions.
+- Accepts `/report <TICKER>` slash commands in Discord
+- Fetches market data (via Finnhub) and SEC filing signals (via EDGAR)
+- Scores the ticker on key fundamentals (revenue growth, ROE, margins, leverage, FCF yield, etc.)
+- Replies with a rich embed and optional markdown attachment
+
+**Important**: This is for educational purposes only. It is not financial advice.
 
 ## Quick start
-1. Install deps: `pnpm install`
-2. Run in development (long-lived server + Discord bot):
+
+### Prerequisites
+
+- Node.js 20+
+- pnpm 9+
+- A Discord bot token and client ID
+
+### Installation
+
+```bash
+pnpm install
+```
+
+### Configuration
+
+Copy `.env.example` to `.env` and fill in your credentials:
+
+```bash
+cp .env.example .env
+```
+
+Required environment variables for bot mode:
+
+| Variable | Description |
+|----------|-------------|
+| `DISCORD_TOKEN` | Your Discord bot token |
+| `DISCORD_CLIENT_ID` | Your Discord application's client ID |
+| `DISCORD_GUILD_ID` | (Optional) Guild ID for fast command registration |
+
+Optional variables for real market data:
+
+| Variable | Description |
+|----------|-------------|
+| `USE_REAL_DATA` | Set to `true` to use Finnhub + SEC EDGAR |
+| `FINNHUB_KEY` | Your Finnhub API key |
+| `SEC_USER_AGENT` | Contact email for SEC requests (required by SEC policy) |
+
+### Running locally
+
+**Long-lived server (Discord bot + health endpoints):**
 
 ```bash
 pnpm dev
 ```
 
-To run the CLI-only report (one-off) use:
+**One-off CLI report:**
 
 ```bash
-FINNHUB_KEY=<your_key> USE_REAL_DATA=true pnpm dev -- <TICKER>
+USE_REAL_DATA=true FINNHUB_KEY=xxx pnpm dev -- AAPL
 ```
 
-## Scripts
-- `pnpm dev -- <TICKER>`: Run CLI via ts-node (ESM)
-- `pnpm build`: TypeScript build to `dist`
-- `pnpm start -- <TICKER>`: Run built CLI
-- `pnpm test`: Run vitest
-- `pnpm lint`: ESLint
-- `pnpm format`: Prettier write
+### Running tests
 
-## Env vars
- - `CACHE_TTL_SECONDS` (default `86400`): TTL for cached reports (in-memory)
- - `LOG_LEVEL` (default `info`)
- - `PORT` (default `3000`): port for health server
-- `LOG_LEVEL` (default `info`)
- - `USE_REAL_DATA` (default `false`): when `true` the CLI loads real services (`finnhub` + `sec edgar`) instead of mocks
- - `FINNHUB_KEY`: required when `USE_REAL_DATA=true` to enable Finnhub requests
- - `FINNHUB_DEBUG` (optional): set to `true` to print raw Finnhub JSON responses to aid debugging/mapping
- - `CACHE_TTL_SECONDS` (default `86400`): TTL for cached reports (in-memory)
- - `LOG_LEVEL` (default `info`)
- - `PORT` (default `3000`): port for health server
-
-## Data sources (current phase)
-- Market data: mocked via `MockMarketDataService`
-- SEC/EDGAR signals: mocked via `MockSecEdgarService`
-
-When `USE_REAL_DATA=true` the project dynamically loads real implementations:
-
-- `src/services/marketData.finnhub.ts` — Finnhub-backed market data mapper. Prefers explicit YoY metrics and per-share metrics (scaled by `shareOutstanding`), and tries `stock/financials-reported` (falls back to `cik=` when needed).
-- `src/services/secEdgar.edgar.ts` — SEC EDGAR submissions and filing-text extraction; also provides `resolveCIK(ticker)` used by the Finnhub fallback.
-
-There is a helper debug script `scripts/finnhub_debug.mjs` that fetches `profile`, `quote`, `metric`, and `financials` for a symbol and writes `tmp/finnhub_<SYMBOL>_<endpoint>.json` for inspection.
+```bash
+pnpm test
+```
 
 ## Docker & Kubernetes
 
-We provide a `Dockerfile` and a Helm chart under `charts/discord-stock-bot` to deploy the long-lived service (Discord bot + health server).
+We provide a multi-stage `Dockerfile` and a Helm chart under `charts/discord-stock-bot`.
 
-Build and push image locally (example using GHCR):
+### Building the image
 
 ```bash
-docker build -t ghcr.io/<org>/discord-stock-bot:dev .
-docker push ghcr.io/<org>/discord-stock-bot:dev
+docker build -t ghcr.io/<your-org>/discord-stock-bot:latest .
+docker push ghcr.io/<your-org>/discord-stock-bot:latest
 ```
 
-Install via Helm (adjust secrets/values as needed):
+### Deploying with Helm
 
 ```bash
 helm upgrade --install discord-stock-bot charts/discord-stock-bot \
-	--set image.repository=ghcr.io/<org>/discord-stock-bot \
-	--set image.tag=dev \
-	--set image.pullPolicy=Always
+  --set image.repository=ghcr.io/<your-org>/discord-stock-bot \
+  --set image.tag=latest \
+  --set existingSecret=discord-stock-bot-secrets
 ```
 
-- Private registry / GHCR notes
+Create the secret beforehand:
 
-- If your image is hosted on GitHub Container Registry (GHCR) and is private, the cluster needs credentials to pull it. Create a Personal Access Token (fine-grained or classic) with Packages read access and add it as a repository secret named `GHCR_PAT`.
+```bash
+kubectl create secret generic discord-stock-bot-secrets \
+  --from-literal=DISCORD_TOKEN="xxx" \
+  --from-literal=DISCORD_CLIENT_ID="xxx" \
+  --from-literal=FINNHUB_KEY="xxx" \
+  --from-literal=USE_REAL_DATA="true" \
+  --from-literal=SEC_USER_AGENT="your-email@example.com"
+```
 
-- Create a `docker-registry` secret in the target namespace (example):
+### Private registry (GHCR)
+
+If your image is private, create an image pull secret:
 
 ```bash
 kubectl create secret docker-registry ghcr-creds \
-	--namespace default \
-	--docker-server=ghcr.io \
-	--docker-username="YOUR_GITHUB_USERNAME" \
-	--docker-password="<GHCR_PAT>" \
-	--docker-email="you@example.com"
+  --docker-server=ghcr.io \
+  --docker-username="YOUR_GITHUB_USERNAME" \
+  --docker-password="YOUR_GHCR_PAT"
 ```
 
-- You can also let the deploy workflow create this secret automatically if you provide `GHCR_PAT` as a repository secret; the workflow will create `ghcr-creds` for the target namespace.
+Then set `image.pullSecrets` in values:
 
-Secrets required (provide via `existingSecret` or values):
-- `DISCORD_TOKEN` — Bot token
-- `DISCORD_CLIENT_ID` — Application client id
-- `FINNHUB_KEY` — Finnhub API key (optional; adapter degrades to mocks)
-- `SEC_USER_AGENT` — Contact email for SEC requests
+```bash
+helm upgrade --install discord-stock-bot charts/discord-stock-bot \
+  --set image.pullSecrets={ghcr-creds} \
+  ...
+```
 
-Helm chart knobs for pulling private images:
+## Inviting the bot
 
-- `values.image.pullSecrets` (array): list of image pull secret names to add to the Pod spec (e.g. `['ghcr-creds']`).
-- `existingSecret`: if set, the chart will mount the named secret into the container environment instead of using individual values.
+Use the OAuth2 URL generator in the Discord Developer Portal with:
+- **Scopes**: `bot`, `applications.commands`
+- **Bot permissions**: `Send Messages`, `Embed Links`, `Attach Files`
 
-Deployment recommendations:
+## Project structure
 
-- Prefer deploying by digest (immutable): have CI capture the pushed image digest and deploy `ghcr.io/<org>/discord-stock-bot@sha256:<DIGEST>` to guarantee the exact artifact runs on the cluster.
-- If using mutable tags (e.g., `latest`), set `image.pullPolicy=Always` so kubelet checks the registry and pulls the tag's current digest rather than using a possibly stale cached copy.
-- For CI-driven rollouts, include the image digest or a `deployTimestamp` annotation in the Helm upgrade so Helm triggers a new ReplicaSet even when using the same tag.
+```
+src/
+├── bot.ts              # Discord client, slash command handling
+├── server.ts           # Entry point (starts bot + health server)
+├── health.ts           # /healthz and /readyz endpoints
+├── index.ts            # Core generateReport() logic
+├── core/
+│   ├── types.ts        # Domain types
+│   ├── validate.ts     # Ticker validation (Zod)
+│   ├── score/          # Scoring rules and logic
+│   └── render/         # Markdown and Discord embed renderers
+├── services/
+│   ├── marketData.ts           # Mock market data service
+│   ├── marketData.finnhub.ts   # Finnhub adapter
+│   ├── secEdgar.ts             # Mock SEC EDGAR service
+│   └── secEdgar.edgar.ts       # Real SEC EDGAR adapter
+├── cache/              # In-memory cache with TTL
+└── util/               # HTTP helpers, time utilities
+```
 
+## Scripts
 
-Swap in real implementations later by conforming to the service interfaces under `src/services/`.
+| Script | Description |
+|--------|-------------|
+| `pnpm dev` | Start dev server (tsx) |
+| `pnpm build` | TypeScript build |
+| `pnpm start` | Run production build |
+| `pnpm test` | Run tests (vitest) |
+| `pnpm lint` | ESLint |
+| `pnpm format` | Prettier |
 
-## Caching policy
-- In-memory cache storing recent `QualityReport` payloads with an expiry timestamp.
-- TTL defaults to 1 day; configurable via env.
-- Max entries default 1000; oldest expirations are trimmed when exceeded.
+## Contributing
 
-## Architecture
-- `src/index.ts`: CLI entrypoint
-- `src/core`: domain types, validation, scoring, rendering
-- `src/services`: market data + EDGAR service interfaces and mocks
-- `src/cache`: SQLite cache wrapper + policy helpers
-- `src/util`: HTTP helper + time utilities
-- `test`: vitest coverage for validation, scoring, and cache policy
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Run `pnpm test` and `pnpm lint`
+5. Open a pull request
 
-## Next steps (future phases)
-- Replace mocks with real data sources
-- Add Discord bot commands that reuse the core scoring/rendering pipeline
-- Expand scoring rules and add more tests
+## Licence
+
+MIT — see [LICENSE](./LICENSE).
+
+---
+
+_Not financial advice. For educational purposes only._

@@ -10,7 +10,8 @@ function zeroPadCIK(cik: string) {
 
 export class SecEdgarServiceEdgar {
   userAgent() {
-    return { 'User-Agent': `discord-stock-bot (contact: raajbrench@gmail.com)` };
+    const contact = process.env.SEC_USER_AGENT ?? 'discord-stock-bot (contact: you@example.com)';
+    return { 'User-Agent': contact };
   }
 
   async resolveCIK(ticker: string): Promise<string> {

@@ -12,7 +12,7 @@ function scoreColor(score: number): number {
 export function buildReportEmbed(report: QualityReport): any {
   const color = scoreColor(report.score.total ?? 0);
   const title = `${report.ticker} Quality Snapshot`;
-  const description = `As of ${new Date(report.asOf).toLocaleDateString('en-US')}`;
+  const description = `As of ${new Date(report.asOf).toLocaleDateString('en-GB')}`;
 
   const embed = new EmbedBuilder()
     .setTitle(title)
@@ -24,8 +24,8 @@ export function buildReportEmbed(report: QualityReport): any {
   if (report.market?.price !== undefined) {
     const p = report.market.price;
     const change = report.market.priceChange ?? 0;
-    const pct = (report.market.priceChangePercent ?? 0) * 100;
-    const priceLine = `$${p.toFixed(2)} (${change >= 0 ? '+' : ''}${change.toFixed(2)}, ${pct.toFixed(2)}%)`;
+    const pct = report.market.priceChangePercent ?? 0;
+    const priceLine = `$${p.toFixed(2)} (${change >= 0 ? '+' : ''}${change.toFixed(2)}, ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
     const meta: string[] = [];
     if (report.market.marketCap) meta.push(`Market cap: $${Math.round(report.market.marketCap).toLocaleString()}`);
     if (report.market.trailingPE) meta.push(`P/E: ${report.market.trailingPE.toFixed(2)}`);

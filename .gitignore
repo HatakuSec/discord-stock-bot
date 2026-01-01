@@ -3,3 +3,10 @@ node_modules
 dist
 coverage
 .env
+.env.local
+*.log
+*.sqlite
+tmp/
+charts/**/values-*.yaml
+charts/**/secrets.yaml
+kubeconfig*

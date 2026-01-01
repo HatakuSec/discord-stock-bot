@@ -17,9 +17,10 @@ env:
   PORT: 3000
 
 secrets:
-  # Provide these via values or use existingSecret
-  DISCORD_TOKEN: ""
-  DISCORD_CLIENT_ID: ""
+  # Provide these via --set or use existingSecret (recommended)
+  # DO NOT commit real values here
+  DISCORD_TOKEN: "REPLACE_ME"
+  DISCORD_CLIENT_ID: "REPLACE_ME"
   DISCORD_GUILD_ID: ""
   FINNHUB_KEY: ""
   SEC_USER_AGENT: "discord-stock-bot (contact: you@example.com)"
